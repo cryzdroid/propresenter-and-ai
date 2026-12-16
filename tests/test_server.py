@@ -22,6 +22,11 @@ def free_port():
     return port
 
 
+@pytest.fixture(autouse=True)
+def _temp_log(tmp_path, monkeypatch):
+    monkeypatch.setenv("PROPRESENTER_LOG", str(tmp_path / "default.log"))
+
+
 @pytest.fixture()
 def pp():
     port = free_port()
@@ -110,3 +115,35 @@ def test_tools_registered():
     import asyncio
     names = {t.name for t in asyncio.run(server.mcp.list_tools())}
     assert {"get_status", "next_slide", "go_to_section", "play_playlist_item", "clear"} <= names
+
+
+def test_activity_log_records_actions(pp, tmp_path, monkeypatch):
+    log = tmp_path / "activity.log"
+    monkeypatch.setenv("PROPRESENTER_LOG", str(log))
+    server.play_playlist_item("Amazing Grace")
+    server.go_to_section("Chorus", occurrence=2)
+    server.run_macro("Benediction")          # doesn't exist
+    server.get_status()                      # reads aren't logged
+    server._client.read_only = True
+    server.next_slide()
+    lines = log.read_text().splitlines()
+    assert len(lines) == 4
+    assert "OK" in lines[0] and "play_playlist_item('Amazing Grace')" in lines[0]
+    assert "occurrence=2" in lines[1] and "Jumped to Chorus" in lines[1]
+    assert "FAILED" in lines[2] and "Benediction" in lines[2]
+    assert "BLOCKED" in lines[3] and "next_slide" in lines[3]
+    assert "next_slide" in server.show_activity_log(2)
+
+
+def test_configure_merges_claude_config(tmp_path, monkeypatch):
+    from propresenter_mcp import configure
+    cfg = tmp_path / "claude_desktop_config.json"
+    cfg.write_text('{"mcpServers": {"other": {"command": "x"}}, "theme": "dark"}')
+    monkeypatch.setattr(configure, "claude_config_paths", lambda: [cfg])
+    monkeypatch.setattr(configure, "write_vscode", lambda d, e: tmp_path / "mcp.json")
+    configure.main(["--yes", "--port", "50001", "--read-only"])
+    data = __import__("json").loads(cfg.read_text())
+    assert data["theme"] == "dark" and "other" in data["mcpServers"]
+    env = data["mcpServers"]["propresenter"]["env"]
+    assert env["PROPRESENTER_PORT"] == "50001" and env["PROPRESENTER_READ_ONLY"] == "1"
+    assert list(tmp_path.glob("claude_desktop_config.json.bak-*"))

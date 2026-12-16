@@ -20,7 +20,7 @@ Lets an AI assistant run ProPresenter 7 by chat. It's an **MCP server**: a small
 
 ```bash
 pip install -e ".[dev]"
-python -m pytest -q                       # 10 tests against a fake ProPresenter
+python -m pytest -q                       # 12 tests against a fake ProPresenter
 
 # terminal 1: fake ProPresenter
 python mock/mock_propresenter.py          # prints what's "on screen"
@@ -36,22 +36,25 @@ To chat with it here: open **Copilot Chat → Agent mode**. `.vscode/mcp.json` i
 Codespaces runs in the cloud and **can't reach the church network**. The server has to run on the ProPresenter PC (or another computer on the same network).
 
 1. **ProPresenter:** Settings → Network → turn on *Enable Network*. Write down the **Port**. If you're on another computer, also note the PC's IP address.
-2. **Install Python 3.10+** on that PC (python.org, and tick "Add to PATH").
-3. Get the code and install it:
-   ```powershell
-   git clone https://github.com/cryzdroid/propresenter-and-ai
-   cd propresenter-and-ai
-   pip install -e .
-   ```
-4. Test the connection (PowerShell):
-   ```powershell
-   $env:PROPRESENTER_PORT="<your port>"
-   python -m propresenter_mcp.check
-   ```
-   You should see the ProPresenter version and what's on screen.
-5. Connect an AI. Pick one:
-   - **Claude desktop app:** open Settings → Developer → Edit Config, paste in `examples/claude_desktop_config.json`, set your port, then restart Claude.
-   - **VS Code + Copilot:** open the folder and edit the port in `.vscode/mcp.json`.
+2. **Install Python 3.10+** on that PC from python.org. Tick **"Add python.exe to PATH"** during the install.
+3. **Download this repo:** on GitHub, click Code → Download ZIP, then unzip it (or use `git clone`).
+4. **Double-click `setup.bat`.** It installs everything, asks for the port, tests the connection, and connects the Claude desktop app and VS Code for you. It merges into your existing Claude settings and makes a backup copy first. It starts in **read-only mode** by default.
+5. **Fully quit Claude** from the system tray, then reopen it. Ask "what's on screen in ProPresenter?"
+
+When you're ready to let it change slides, run `setup.bat` again and answer **n** to read-only mode.
+
+To test the connection any time: `python -m propresenter_mcp.check`
+
+## Activity log
+
+Every action the AI takes on the screens gets one line in `propresenter_ai_activity.log`, in your Windows user folder (`C:\Users\<you>\`). Each line is marked OK, FAILED or BLOCKED (blocked means read-only mode stopped it):
+
+```
+2026-12-20 10:42:07  OK      go_to_section('Chorus', occurrence=2)  -> Jumped to Chorus (slide 5).
+2026-12-20 10:44:51  BLOCKED next_slide()  -> Read-only mode is on (PROPRESENTER_READ_ONLY), so '/v1/trigger/next' was not sent.
+```
+
+You can also ask the AI "show the activity log". To put the file somewhere else, set `PROPRESENTER_LOG`.
 
 ### Settings
 
@@ -59,7 +62,8 @@ Codespaces runs in the cloud and **can't reach the church network**. The server 
 |---|---|---|
 | `PROPRESENTER_HOST` | `127.0.0.1` | The PC running ProPresenter (`127.0.0.1` = this computer) |
 | `PROPRESENTER_PORT` | `1025` | The port from ProPresenter → Settings → Network |
-| `PROPRESENTER_READ_ONLY` | `0` | Set to `1` and it can look but not change anything. Use this for rehearsals. |
+| `PROPRESENTER_READ_ONLY` | `0` | Set to `1` and it can look but not change anything. `setup.bat` turns it on by default. |
+| `PROPRESENTER_LOG` | `~/propresenter_ai_activity.log` | Where the activity log goes |
 
 ## Tools the AI gets
 
@@ -69,7 +73,7 @@ Codespaces runs in the cloud and **can't reach the church network**. The server 
 | `show_slides`: every slide in a song, with sections | `go_to_slide`, `go_to_section` ("Chorus", 2nd time), `go_to_lyric` |
 | `show_playlist`: today's service order | `play_playlist_item`: start a song from the playlist |
 | `search_library`: find a song by name | `clear`: slide / media / props / messages / announcements / audio / video_input |
-| `list_items`: macros, looks, messages, timers, video inputs | `run_macro`, `set_look`, `show_message` / `hide_message`, `stage_message`, `timer`, `show_video_input` |
+| `list_items`: macros, looks, messages, timers, video inputs<br>`show_activity_log`: recent AI actions | `run_macro`, `set_look`, `show_message` / `hide_message`, `stage_message`, `timer`, `show_video_input` |
 
 When a name matches more than one thing ("camera" → Camera 1 and Camera 2), or lyrics appear on several slides, the server asks instead of guessing.
 
@@ -79,6 +83,10 @@ When a name matches more than one thing ("camera" → Camera 1 and Camera 2), or
 propresenter_mcp/client.py   ProPresenter API calls
 propresenter_mcp/server.py   MCP tools the AI sees
 propresenter_mcp/check.py    connection test
+propresenter_mcp/configure.py  setup questions + Claude/VS Code config
+propresenter_mcp/activity_log.py  activity log
+setup.bat                    one-click Windows setup
+.github/workflows/tests.yml  runs the tests on GitHub (Windows + Linux) on every push
 mock/mock_propresenter.py    fake ProPresenter for testing
 tests/                       pytest suite (runs against the mock)
 ```

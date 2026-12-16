@@ -8,6 +8,7 @@ Env:  PROPRESENTER_HOST (default 127.0.0.1)
 
 from __future__ import annotations
 
+import functools
 import logging
 import re
 from typing import Literal
@@ -15,6 +16,7 @@ from typing import Literal
 from mcp.server.fastmcp import FastMCP
 from mcp.types import ToolAnnotations
 
+from . import activity_log
 from .client import ProPresenterClient, ProPresenterError
 
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -165,7 +167,6 @@ def status_text() -> str:
 
 def guard(fn):
     """Return errors as readable text instead of crashing the tool call."""
-    import functools
 
     @functools.wraps(fn)
     def wrapper(*a, **kw):
@@ -173,6 +174,26 @@ def guard(fn):
             return fn(*a, **kw)
         except ProPresenterError as e:
             return f"⚠ {e}"
+    return wrapper
+
+
+def live(fn):
+    """Like guard, but also writes every on-screen action to the activity log."""
+    inner = guard(fn)
+
+    @functools.wraps(fn)
+    def wrapper(*a, **kw):
+        result = inner(*a, **kw)
+        args = ", ".join([repr(x) for x in a] + [f"{k}={v!r}" for k, v in kw.items() if v is not None])
+        first = (result or "").splitlines()[0] if result else ""
+        if "Read-only mode" in first:
+            outcome = "BLOCKED"
+        elif first.startswith("⚠"):
+            outcome = "FAILED"
+        else:
+            outcome = "OK"
+        activity_log.write(f"{outcome:<8}{fn.__name__}({args})  -> {first.lstrip('⚠ ')}")
+        return result
     return wrapper
 
 
@@ -189,7 +210,7 @@ def get_status() -> str:
 # ---------------------------------------------------------------- slides
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def next_slide() -> str:
     """Advance to the next slide/cue (same as pressing the right arrow)."""
     pp().next()
@@ -197,7 +218,7 @@ def next_slide() -> str:
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def previous_slide() -> str:
     """Go back one slide/cue."""
     pp().previous()
@@ -220,7 +241,7 @@ def show_slides(presentation: str | None = None) -> str:
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def go_to_slide(index: int, presentation: str | None = None) -> str:
     """Put a specific slide on screen by its index (from show_slides).
 
@@ -235,7 +256,7 @@ def go_to_slide(index: int, presentation: str | None = None) -> str:
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def go_to_section(section: str, occurrence: int = 1, presentation: str | None = None) -> str:
     """Jump to the first slide of a section like "Chorus", "Verse 2" or "Bridge".
 
@@ -262,7 +283,7 @@ def go_to_section(section: str, occurrence: int = 1, presentation: str | None = 
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def go_to_lyric(words: str, presentation: str | None = None, trigger: bool = True) -> str:
     """Find the slide containing some words (e.g. "how sweet the sound") and show it.
 
@@ -307,7 +328,7 @@ def show_playlist(playlist: str | None = None) -> str:
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def play_playlist_item(item: str, playlist: str | None = None, slide: int = 0) -> str:
     """Start a song/item from a playlist (e.g. "Graves Into Gardens"), at slide 0 by default.
 
@@ -341,7 +362,7 @@ def search_library(query: str) -> str:
 # ---------------------------------------------------------------- clearing
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def clear(layers: list[Layer]) -> str:
     """Clear one or more layers off the screens.
 
@@ -375,7 +396,7 @@ def list_items(kind: ListKind) -> str:
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def run_macro(name: str) -> str:
     """Run a ProPresenter macro by name (e.g. "Pre-Service", "Sermon")."""
     m = resolve(pp().macros(), name, "macro")
@@ -384,7 +405,7 @@ def run_macro(name: str) -> str:
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def set_look(name: str) -> str:
     """Switch the audience look (which screens show which layers)."""
     lk = resolve(pp().looks(), name, "look")
@@ -393,7 +414,7 @@ def set_look(name: str) -> str:
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def show_message(name: str, fill_ins: dict[str, str] | None = None) -> str:
     """Show an audience message (e.g. a nursery pager message).
 
@@ -406,7 +427,7 @@ def show_message(name: str, fill_ins: dict[str, str] | None = None) -> str:
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def hide_message(name: str) -> str:
     """Take an audience message down."""
     m = resolve(pp().messages(), name, "message")
@@ -415,7 +436,7 @@ def hide_message(name: str) -> str:
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def stage_message(text: str | None = None) -> str:
     """Send a note to the stage/confidence screen (e.g. "Wrap up - 2 min").
 
@@ -429,7 +450,7 @@ def stage_message(text: str | None = None) -> str:
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def timer(name: str, action: Literal["start", "stop", "reset"]) -> str:
     """Start, stop or reset a timer (e.g. the service countdown)."""
     t = resolve(pp().timers(), name, "timer")
@@ -438,12 +459,19 @@ def timer(name: str, action: Literal["start", "stop", "reset"]) -> str:
 
 
 @mcp.tool(annotations=LIVE)
-@guard
+@live
 def show_video_input(name: str) -> str:
     """Put a video input (camera feed) on the screens."""
     v = resolve(pp().video_inputs(), name, "video input")
     pp().trigger_video_input(uuid_of(v))
     return f"Showing video input '{name_of(v)}'."
+
+
+@mcp.tool(annotations=READ)
+@guard
+def show_activity_log(lines: int = 20) -> str:
+    """Show the most recent actions the AI took in ProPresenter (newest last)."""
+    return activity_log.tail(lines) or "Nothing logged yet."
 
 
 def main() -> None:
