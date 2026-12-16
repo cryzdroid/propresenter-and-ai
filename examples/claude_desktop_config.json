@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "propresenter": {
+      "command": "python",
+      "args": ["-m", "propresenter_mcp"],
+      "env": {
+        "PROPRESENTER_HOST": "127.0.0.1",
+        "PROPRESENTER_PORT": "1025",
+        "PROPRESENTER_READ_ONLY": "0"
+      }
+    }
+  }
+}
